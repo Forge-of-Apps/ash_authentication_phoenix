@@ -86,6 +86,8 @@ defmodule AshAuthentication.Phoenix.Router do
   in the appropriate position within the authentication form.
   """
 
+  alias AshAuthentication.Phoenix.LiveSession
+
   @typedoc "Options that can be passed to `auth_routes_for`."
   @type auth_route_options :: [
           path_option | to_option | scope_opts_option | only_option | except_option
@@ -1686,7 +1688,7 @@ defmodule AshAuthentication.Phoenix.Router do
   def generate_session(conn, session) do
     session
     |> Map.put("tenant", Ash.PlugHelpers.get_tenant(conn))
-    |> Map.put("context", AshAuthentication.Phoenix.LiveSession.context_with_actor(conn))
+    |> Map.put("context", LiveSession.context_with_actor(conn))
   end
 
   # Expands option aliases as if inside a function so they become runtime
