@@ -160,6 +160,10 @@ defmodule AshAuthentication.Phoenix.Plug do
   `Ash.PlugHelpers.set_actor/2`, so use `set_scope` *instead of* `set_actor`, not
   alongside it.
 
+  When no subject is signed in, the scope's actor is the actor already set on the
+  conn by `Ash.PlugHelpers.set_actor/2`, if any. Live sessions carry that actor
+  into live views; see "The conn's actor" in `AshAuthentication.Phoenix.LiveSession`.
+
   The scope module is referenced only as data and instantiated at runtime with
   `Kernel.struct/2`, so this plug introduces no compile-time dependency on your
   scope module (and therefore no router recompilation cycle). Keys absent from the

@@ -1686,9 +1686,7 @@ defmodule AshAuthentication.Phoenix.Router do
 
   @doc false
   def generate_session(conn, session) do
-    session
-    |> Map.put("tenant", Ash.PlugHelpers.get_tenant(conn))
-    |> Map.put("context", LiveSession.context_with_actor(conn))
+    LiveSession.put_ash_state(session, conn)
   end
 
   # Expands option aliases as if inside a function so they become runtime
