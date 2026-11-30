@@ -6,9 +6,10 @@ defmodule AshAuthentication.Phoenix.LiveSessionTest do
   @moduledoc false
 
   use ExUnit.Case, async: false
-  import Plug.Test, only: [conn: 2]
+  import Plug.Test, only: [conn: 2, init_test_session: 2]
   alias Ash.Scope.ToOpts
   alias AshAuthentication.{Jwt, Phoenix.LiveSession, TokenResource.Actions}
+  alias AshAuthentication.Phoenix.Plug, as: AuthPlug
 
   describe "on_mount with multiple authenticated resources" do
     test "loads first resource when only user credentials present" do
@@ -256,14 +257,15 @@ defmodule AshAuthentication.Phoenix.LiveSessionTest do
       guest = %Example.Accounts.Guest{}
       session = LiveSession.generate_session(conn_with_actor(guest), :ash_authentication_phoenix)
 
-      assert LiveSession.session_actor(build_socket(), session) == guest
+      assert LiveSession.session_actor(build_socket(), session, "actor") == guest
     end
 
     test "leaves the session as it was when the conn has no actor" do
       session = LiveSession.generate_session(conn_with_actor(nil), :ash_authentication_phoenix)
 
       assert session == %{"tenant" => nil, "context" => nil}
-      assert LiveSession.session_actor(build_socket(), session) == nil
+      assert LiveSession.session_actor(build_socket(), session, "actor") == nil
+      assert LiveSession.session_actor(build_socket(), session, "subject_actor") == nil
     end
 
     test "is left out when it is a record of an authenticated resource" do
@@ -296,19 +298,43 @@ defmodule AshAuthentication.Phoenix.LiveSessionTest do
       assert result_socket.assigns.current_scope.actor == guest
     end
 
-    test "is the actor signed-in subjects are loaded as" do
+    test "signed-in subjects are loaded as the actor load_from_session was given" do
       user = register_and_sign_in_user("conn-actor-loader@example.com")
 
       session =
         %Example.Accounts.Guest{}
         |> conn_with_actor()
+        |> init_test_session(%{"user" => "jti:" <> AshAuthentication.user_to_subject(user)})
+        |> AuthPlug.load_from_session(actor: %Example.Accounts.SessionLoader{})
         |> LiveSession.generate_session(:ash_authentication_phoenix)
-        |> Map.put("user", "fake-jti:#{AshAuthentication.user_to_subject(user)}")
 
+      flush_reads()
       {:cont, result_socket} = LiveSession.on_mount(:default, %{}, session, build_socket())
 
       assert result_socket.assigns.current_user.id == user.id
-      assert_received {:read, _action, %Example.Accounts.Guest{}}
+      assert_received {:read, _action, %Example.Accounts.SessionLoader{}}
+      refute_received {:read, _action, %Example.Accounts.Guest{}}
+    end
+
+    test "scopes of absent subjects take the conn's actor, not the one subjects load as" do
+      guest = %Example.Accounts.Guest{}
+
+      session =
+        guest
+        |> conn_with_actor()
+        |> init_test_session(%{})
+        |> AuthPlug.load_from_session(actor: %Example.Accounts.SessionLoader{})
+        |> LiveSession.generate_session(
+          :ash_authentication_phoenix,
+          [],
+          Example.Accounts.Scope,
+          :user
+        )
+
+      {:cont, result_socket} = LiveSession.on_mount(:default, %{}, session, build_socket())
+
+      assert result_socket.assigns.current_user == nil
+      assert result_socket.assigns.current_scope.actor == guest
     end
   end
 
@@ -376,6 +402,14 @@ defmodule AshAuthentication.Phoenix.LiveSessionTest do
     conn(:get, "/")
     |> Plug.Conn.put_private(:phoenix_endpoint, AshAuthentication.Phoenix.Test.Endpoint)
     |> Ash.PlugHelpers.set_actor(actor)
+  end
+
+  defp flush_reads do
+    receive do
+      {:read, _action, _actor} -> flush_reads()
+    after
+      0 -> :ok
+    end
   end
 
   defp build_socket do

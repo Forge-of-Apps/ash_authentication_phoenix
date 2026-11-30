@@ -19,7 +19,7 @@ defmodule AshAuthentication.Phoenix.SignInLive do
   appropriate UI for their providers using
   `AshAuthentication.Phoenix.Components.SignIn`.
 
-  When the live session carries an actor from the conn (see "The conn's actor" in
+  When the live session carries an actor from the conn (see "The conn's actors" in
   `AshAuthentication.Phoenix.LiveSession`), the forms run their actions as it.
 
   #{AshAuthentication.Phoenix.Overrides.Overridable.generate_docs()}
@@ -83,7 +83,7 @@ defmodule AshAuthentication.Phoenix.SignInLive do
   end
 
   defp form_context(socket, session) do
-    case LiveSession.session_actor(socket, session) do
+    case LiveSession.session_actor(socket, session, "actor") do
       nil -> session["context"] || %{}
       actor -> Ash.Helpers.deep_merge_maps(session["context"], %{private: %{actor: actor}})
     end

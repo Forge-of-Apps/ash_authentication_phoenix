@@ -20,14 +20,19 @@ defmodule AshAuthentication.Phoenix.LiveSession do
   end
   ```
 
-  ## The conn's actor
+  ## The conn's actors
 
-  An actor set on the conn with `Ash.PlugHelpers.set_actor/2` is carried into the
-  live session, encrypted with the endpoint's secret, since the LiveView session
-  is embedded in the page and only signed. A record of an authenticated resource
-  is left out: the session holds its subject id instead, and it is loaded again on
-  mount. On mount, the carried actor is the actor signed-in subjects are loaded as
-  and the actor of each `current_<subject_name>_scope` whose subject is absent.
+  Two actors travel from the conn into the live session, both encrypted with the
+  endpoint's secret, since the LiveView session is embedded in the page and only
+  signed:
+
+    * the actor set on the conn with `Ash.PlugHelpers.set_actor/2`, which is the
+      actor of each `current_<subject_name>_scope` whose subject is absent;
+    * the `:actor` given to `AshAuthentication.Phoenix.Plug.load_from_session/2`,
+      which signed-in subjects are loaded as on mount, as the request loaded them.
+
+  A record of an authenticated resource is never carried: the session holds its
+  subject id instead, and it is loaded again on mount.
   """
 
   import Phoenix.Component, only: [assign: 3, assign_new: 3]
@@ -199,7 +204,13 @@ defmodule AshAuthentication.Phoenix.LiveSession do
     context = session["context"] || %{}
     scope_module = session["scope"]
     default_scope_subject = session["default_scope"]
-    opts = [tenant: tenant, context: context, actor: session_actor(socket, session)]
+    anonymous_actor = session_actor(socket, session, "actor")
+
+    opts = [
+      tenant: tenant,
+      context: context,
+      actor: session_actor(socket, session, "subject_actor")
+    ]
 
     otp_app =
       socket
@@ -241,7 +252,10 @@ defmodule AshAuthentication.Phoenix.LiveSession do
             {:cont, assign_new(socket, current_subject_name, fn -> nil end)}
         end
     end)
-    |> maybe_assign_scopes(otp_app, scope_module, default_scope_subject, opts)
+    |> maybe_assign_scopes(otp_app, scope_module, default_scope_subject,
+      tenant: tenant,
+      actor: anonymous_actor
+    )
     |> then(&{:cont, &1})
   end
 
@@ -321,25 +335,30 @@ defmodule AshAuthentication.Phoenix.LiveSession do
     session
     |> Map.put("tenant", Ash.PlugHelpers.get_tenant(conn))
     |> Map.put("context", Ash.PlugHelpers.get_context(conn))
-    |> put_actor(conn, Ash.PlugHelpers.get_actor(conn))
+    |> put_actor(conn, "actor", Ash.PlugHelpers.get_actor(conn))
+    |> put_actor(conn, "subject_actor", conn.private[:ash_authentication_phoenix_subject_actor])
   end
 
-  defp put_actor(session, conn, actor) do
+  defp put_actor(session, conn, key, actor) do
     if is_nil(actor) or authenticated_record?(actor) do
       session
     else
-      Map.put(session, "actor", Phoenix.Token.encrypt(conn, @actor_salt, actor))
+      Map.put(session, key, Phoenix.Token.encrypt(conn, @actor_salt, actor))
     end
   end
 
   @doc false
-  @spec session_actor(Socket.t(), map) :: term
-  def session_actor(socket, %{"actor" => token}) do
-    {:ok, actor} = Phoenix.Token.decrypt(socket, @actor_salt, token, max_age: :infinity)
-    actor
-  end
+  @spec session_actor(Socket.t(), map, String.t()) :: term
+  def session_actor(socket, session, key) do
+    case session do
+      %{^key => token} ->
+        {:ok, actor} = Phoenix.Token.decrypt(socket, @actor_salt, token, max_age: :infinity)
+        actor
 
-  def session_actor(_socket, _session), do: nil
+      _ ->
+        nil
+    end
+  end
 
   defp authenticated_record?(%module{}),
     do: Ash.Resource.Info.resource?(module) and AshAuthentication in Spark.extensions(module)
