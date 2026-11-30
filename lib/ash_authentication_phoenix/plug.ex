@@ -32,13 +32,19 @@ defmodule AshAuthentication.Phoenix.Plug do
 
   A wrapper around `AshAuthentication.Plug.Helpers.retrieve_from_session/2`
   with the `otp_app` as extracted from the endpoint.
+
+  An `:actor` in `opts` is the actor the subjects are loaded as. Live sessions
+  generated from the conn load them on mount as the same actor; see "The conn's
+  actors" in `AshAuthentication.Phoenix.LiveSession`.
   """
   @spec load_from_session(Conn.t(), keyword) :: Conn.t()
   def load_from_session(conn, opts) do
     {maybe_otp_app, opts} = Keyword.pop(opts, :otp_app)
     otp_app = maybe_otp_app || conn.private.phoenix_endpoint.config(:otp_app)
 
-    Helpers.retrieve_from_session(conn, otp_app, opts)
+    conn
+    |> Conn.put_private(:ash_authentication_phoenix_subject_actor, opts[:actor])
+    |> Helpers.retrieve_from_session(otp_app, opts)
   end
 
   @doc """
@@ -162,7 +168,7 @@ defmodule AshAuthentication.Phoenix.Plug do
 
   When no subject is signed in, the scope's actor is the actor already set on the
   conn by `Ash.PlugHelpers.set_actor/2`, if any. Live sessions carry that actor
-  into live views; see "The conn's actor" in `AshAuthentication.Phoenix.LiveSession`.
+  into live views; see "The conn's actors" in `AshAuthentication.Phoenix.LiveSession`.
 
   The scope module is referenced only as data and instantiated at runtime with
   `Kernel.struct/2`, so this plug introduces no compile-time dependency on your
