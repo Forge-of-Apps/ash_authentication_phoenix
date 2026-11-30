@@ -7,6 +7,10 @@ defmodule AshAuthentication.Phoenix.LiveSession do
   Ensures that any loaded users which are present in a conn's assigns are also
   present in a live view socket's assigns.
 
+  The actor set on the conn and the `:actor` given to `load_from_session` come
+  along too: users are loaded as the latter, and the former is the scope's actor
+  while nobody is signed in.
+
   Typical usage is via the `ash_authentication_live_session/2` macro, but can also
   manually called like so:
 
@@ -19,20 +23,6 @@ defmodule AshAuthentication.Phoenix.LiveSession do
     end
   end
   ```
-
-  ## The conn's actors
-
-  Two actors travel from the conn into the live session, both encrypted with the
-  endpoint's secret, since the LiveView session is embedded in the page and only
-  signed:
-
-    * the actor set on the conn with `Ash.PlugHelpers.set_actor/2`, which is the
-      actor of each `current_<subject_name>_scope` whose subject is absent;
-    * the `:actor` given to `AshAuthentication.Phoenix.Plug.load_from_session/2`,
-      which signed-in subjects are loaded as on mount, as the request loaded them.
-
-  A record of an authenticated resource is never carried: the session holds its
-  subject id instead, and it is loaded again on mount.
   """
 
   import Phoenix.Component, only: [assign: 3, assign_new: 3]
@@ -287,6 +277,8 @@ defmodule AshAuthentication.Phoenix.LiveSession do
   @doc """
   Supplements the session with any `current_X` assigns which are authenticated
   resource records from the conn.
+
+  The conn's actors are added encrypted, as the session is embedded in the page.
   """
   @spec generate_session(
           Plug.Conn.t(),

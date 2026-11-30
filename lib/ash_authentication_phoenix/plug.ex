@@ -33,9 +33,7 @@ defmodule AshAuthentication.Phoenix.Plug do
   A wrapper around `AshAuthentication.Plug.Helpers.retrieve_from_session/2`
   with the `otp_app` as extracted from the endpoint.
 
-  An `:actor` in `opts` is the actor the subjects are loaded as. Live sessions
-  generated from the conn load them on mount as the same actor; see "The conn's
-  actors" in `AshAuthentication.Phoenix.LiveSession`.
+  Any `:actor` in `opts` loads the users, here and in live views.
   """
   @spec load_from_session(Conn.t(), keyword) :: Conn.t()
   def load_from_session(conn, opts) do
@@ -167,8 +165,7 @@ defmodule AshAuthentication.Phoenix.Plug do
   alongside it.
 
   When no subject is signed in, the scope's actor is the actor already set on the
-  conn by `Ash.PlugHelpers.set_actor/2`, if any. Live sessions carry that actor
-  into live views; see "The conn's actors" in `AshAuthentication.Phoenix.LiveSession`.
+  conn, if any.
 
   The scope module is referenced only as data and instantiated at runtime with
   `Kernel.struct/2`, so this plug introduces no compile-time dependency on your
