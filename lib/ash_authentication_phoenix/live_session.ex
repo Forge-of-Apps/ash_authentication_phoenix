@@ -9,7 +9,9 @@ defmodule AshAuthentication.Phoenix.LiveSession do
 
   The actor set on the conn and the `:actor` given to `load_from_session` come
   along too: users are loaded as the latter, and the former is the scope's actor
-  while nobody is signed in.
+  while nobody is signed in. When `set_scope` replaced the conn's actor with a
+  signed-in user, the replaced one comes along instead, so a live view whose user
+  no longer loads (its session revoked or expired) falls back to it.
 
   Typical usage is via the `ash_authentication_live_session/2` macro, but can also
   manually called like so:
@@ -327,8 +329,16 @@ defmodule AshAuthentication.Phoenix.LiveSession do
     session
     |> Map.put("tenant", Ash.PlugHelpers.get_tenant(conn))
     |> Map.put("context", Ash.PlugHelpers.get_context(conn))
-    |> put_actor(conn, "actor", Ash.PlugHelpers.get_actor(conn))
+    |> put_actor(conn, "actor", anonymous_actor(conn))
     |> put_actor(conn, "subject_actor", conn.private[:ash_authentication_phoenix_subject_actor])
+  end
+
+  # The conn's actor, or the one `set_scope` replaced with a signed-in subject.
+  defp anonymous_actor(conn) do
+    case conn.private do
+      %{ash_authentication_phoenix_replaced_actor: actor} when not is_nil(actor) -> actor
+      _ -> Ash.PlugHelpers.get_actor(conn)
+    end
   end
 
   defp put_actor(session, conn, key, actor) do

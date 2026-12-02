@@ -165,7 +165,9 @@ defmodule AshAuthentication.Phoenix.Plug do
   alongside it.
 
   When no subject is signed in, the scope's actor is the actor already set on the
-  conn, if any.
+  conn, if any. When one is, the actor it replaces is remembered, so a live view
+  whose subject no longer loads (its session revoked or expired) falls back to
+  it rather than to no actor at all.
 
   The scope module is referenced only as data and instantiated at runtime with
   `Kernel.struct/2`, so this plug introduces no compile-time dependency on your
@@ -206,18 +208,31 @@ defmodule AshAuthentication.Phoenix.Plug do
     scope_module = Keyword.fetch!(opts, :scope)
     subject_name = Keyword.get(opts, :subject, :user)
 
-    actor =
-      conn.assigns[String.to_existing_atom("current_#{subject_name}")] ||
-        Ash.PlugHelpers.get_actor(conn)
+    subject = conn.assigns[String.to_existing_atom("current_#{subject_name}")]
+    conn_actor = Ash.PlugHelpers.get_actor(conn)
+    actor = subject || conn_actor
 
     tenant = Ash.PlugHelpers.get_tenant(conn)
     scope = struct(scope_module, %{actor: actor, tenant: tenant})
 
     conn
+    |> remember_replaced_actor(subject, conn_actor)
     |> Conn.assign(String.to_atom("current_#{subject_name}_scope"), scope)
     |> maybe_assign_default_scope(Keyword.get(opts, :default_scope?, false), scope)
     |> Ash.PlugHelpers.set_actor(actor)
   end
+
+  defp remember_replaced_actor(conn, nil, _conn_actor), do: conn
+
+  defp remember_replaced_actor(
+         %{private: %{ash_authentication_phoenix_replaced_actor: _}} = conn,
+         _subject,
+         _conn_actor
+       ),
+       do: conn
+
+  defp remember_replaced_actor(conn, _subject, conn_actor),
+    do: Conn.put_private(conn, :ash_authentication_phoenix_replaced_actor, conn_actor)
 
   defp maybe_assign_default_scope(conn, true, scope), do: Conn.assign(conn, :current_scope, scope)
   defp maybe_assign_default_scope(conn, _default_scope?, _scope), do: conn
